@@ -7,7 +7,8 @@
 **A fast, free download manager for Windows.**
 
 Splits every download into parts that come in side by side, pauses and resumes, even after a restart,
-and runs a queue on your schedule. A browser extension hands your downloads over from Chrome.
+and runs a queue on your schedule. Saves videos, or just their sound, from YouTube, Instagram, X and
+many other sites. A browser extension hands your downloads over from Chrome.
 
 [![Latest release](https://img.shields.io/github/v/release/yushadev0/ferry?label=download&color=1f6fd1)](https://github.com/yushadev0/ferry/releases/latest)
 [![CI](https://github.com/yushadev0/ferry/actions/workflows/ci.yml/badge.svg)](https://github.com/yushadev0/ferry/actions/workflows/ci.yml)
@@ -47,6 +48,23 @@ Ferry keeps itself up to date: it checks GitHub for new versions and tells you, 
 
 **🪟 At home on Windows 11.** Light or dark, in English or Turkish, following Windows or your choice. Windows' own file icons, notifications when downloads finish, and a tray icon so Ferry can keep working with the window closed.
 
+## Videos and music
+
+<img src="docs/media/video.png" width="400" align="right" alt="The Download video dialog: a YouTube video with its thumbnail, Video chosen in best quality (2160p 4K), about 1.28 GB" />
+
+Paste a link to a video, a post or a whole playlist, from YouTube, Instagram, X, TikTok, Vimeo, SoundCloud and [many more sites](https://github.com/yt-dlp/yt-dlp/blob/master/supportedsites.md). Ferry recognizes these links in **Add download**, or use the **Video** button for any other site.
+
+- Ferry shows the title, the thumbnail and the qualities on offer with their sizes. Take the **video** (up to 4K, saved as MP4) or only the **audio** (MP3, or M4A in the site's own quality).
+- In a playlist, tick the videos you want. Each one becomes a download of its own.
+- Videos join the queue and can be paused, resumed and scheduled like any other download.
+- The video comes straight from the site to your computer. No other server is involved.
+
+Ferry does this with [yt-dlp](https://github.com/yt-dlp/yt-dlp), [ffmpeg](https://ffmpeg.org) and [QuickJS](https://github.com/quickjs-ng/quickjs), which YouTube needs. They aren't in the installer: the first time you paste a video link, Ferry offers to download them from their GitHub releases (about 110 MB, once). Sites change often, so Ferry looks for a new yt-dlp every day and updates it by itself. You'll find its version under **Settings › Video downloads**.
+
+Private posts and videos that need you to sign in can't be downloaded yet. Please download only what you have the right to keep.
+
+<br clear="right" />
+
 ## The browser extension
 
 <img src="docs/media/popup.png" width="340" align="right" alt="The extension popup: connected to Ferry, capture on, file types" />
@@ -84,7 +102,7 @@ Installers are signed for the updater, so `pnpm tauri build` needs the private k
 
 ## Türkçe
 
-Ferry, Windows için hızlı ve ücretsiz bir indirme yöneticisi. Her dosyayı parçalara bölüp aynı anda birkaç bağlantıyla indiriyor; biten parçaların yerine kalanları yeniden bölüyor, böylece indirme sonuna kadar hızlı kalıyor. İndirmeleri istediğin an duraklatıp sonra devam ettirebilirsin; Ferry'yi kapatsan, bilgisayarı yeniden başlatsan ya da bağlantı kopsa bile. Kuyruk aynı anda birkaç indirmeyi çalıştırıyor, istersen yalnızca gece saatlerinde ve bir hız sınırının altında. Chrome eklentisi, tarayıcıda başlattığın indirmeleri oturum bilgisiyle birlikte Ferry'ye gönderiyor; gizli pencerelere hiç dokunmuyor.
+Ferry, Windows için hızlı ve ücretsiz bir indirme yöneticisi. Her dosyayı parçalara bölüp aynı anda birkaç bağlantıyla indiriyor; biten parçaların yerine kalanları yeniden bölüyor, böylece indirme sonuna kadar hızlı kalıyor. İndirmeleri istediğin an duraklatıp sonra devam ettirebilirsin; Ferry'yi kapatsan, bilgisayarı yeniden başlatsan ya da bağlantı kopsa bile. Kuyruk aynı anda birkaç indirmeyi çalıştırıyor, istersen yalnızca gece saatlerinde ve bir hız sınırının altında. YouTube, Instagram, X ve daha birçok siteden videoları ya da yalnızca seslerini de indirebilirsin: linki **İndirme ekle** penceresine yapıştır ya da **Video** butonunu kullan, sonra video (4K'ya kadar, MP4) ya da ses (MP3 veya M4A) seç. Oynatma listelerinde istediğin videoları işaretlersin. Bunun için gereken yt-dlp ve ffmpeg ilk video linkinde bir kez GitHub'dan indirilir (yaklaşık 110 MB); video arada başka bir sunucu olmadan doğrudan siteden bilgisayarına iner. Chrome eklentisi, tarayıcıda başlattığın indirmeleri oturum bilgisiyle birlikte Ferry'ye gönderiyor; gizli pencerelere hiç dokunmuyor.
 
 Kurmak için [son sürümden](https://github.com/yushadev0/ferry/releases/latest) `Ferry.Download.Center_x.y.z_x64-setup.exe` dosyasını indirip çalıştır. SmartScreen uyarırsa **Ek bilgi › Yine de çalıştır**'ı seç. Ardından eklentiyi [Chrome Web Store](https://chromewebstore.google.com/detail/ofkibiokjdlboldiiplkllehifkjbihd)'dan ekle. Arayüz Türkçe ve İngilizce; Windows'un diline göre açılır, Ayarlar'dan değiştirebilirsin. Ferry yeni sürümleri kendisi bulur ve haber verir; **Ayarlar › Güncellemeler**'den tek tıkla kurarsın.
 
@@ -92,4 +110,6 @@ Kurmak için [son sürümden](https://github.com/yushadev0/ferry/releases/latest
 
 Licensed under either of [Apache License, Version 2.0](LICENSE-APACHE) or [MIT license](LICENSE-MIT), at your option. Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in this project by you, as defined in the Apache-2.0 license, shall be dual licensed as above, without any additional terms or conditions.
 
-The screenshots show real downloads of publicly available files (Debian, Blender, GIMP, VLC and Node.js) made for the demo.
+The screenshots show real downloads of publicly available files (Debian, Blender, GIMP, VLC and Node.js) made for the demo. The video shown is *Big Buck Bunny* by the Blender Foundation (CC BY 3.0).
+
+Video downloads use yt-dlp (Unlicense), ffmpeg (GPL build from [yt-dlp/FFmpeg-Builds](https://github.com/yt-dlp/FFmpeg-Builds)) and QuickJS-NG (MIT). They are separate programs that Ferry downloads and runs; they are not part of Ferry or its installer.
