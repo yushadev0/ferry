@@ -34,6 +34,9 @@ pub enum Error {
     NotFound(i64),
     #[error("invalid state: {0}")]
     InvalidState(&'static str),
+    /// yt-dlp could not read the page or download the video.
+    #[error("{0}")]
+    Media(String),
     #[error("internal error: {0}")]
     Internal(String),
 }

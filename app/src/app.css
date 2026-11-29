@@ -80,6 +80,29 @@ input[type="url"] {
   width: 100%;
 }
 
+/* Drop-downs look like the text fields, with a chevron of their own. */
+select {
+  appearance: none;
+  min-height: 32px;
+  padding: 5px 32px 5px 10px;
+  border: 1px solid var(--field-border);
+  border-bottom-color: var(--field-underline);
+  border-radius: 6px;
+  background-color: var(--field);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%238a939e' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 10px center;
+  cursor: pointer;
+}
+select:hover {
+  background-color: var(--hover);
+}
+select:focus-visible {
+  outline: none;
+  border-bottom: 2px solid var(--accent);
+  padding-bottom: 4px;
+}
+
 /* Thin overlay-style scrollbars, like Windows 11. */
 * {
   scrollbar-width: thin;

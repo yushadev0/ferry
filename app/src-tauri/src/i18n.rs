@@ -16,6 +16,7 @@ pub enum Text {
     DownloadFailed,
     UnknownError,
     NotFinished,
+    VideoRunning,
 }
 
 pub fn text(lang: Lang, text: Text) -> &'static str {
@@ -35,6 +36,12 @@ pub fn text(lang: Lang, text: Text) -> &'static str {
         (Lang::Tr, DownloadFailed) => "İndirme başarısız",
         (Lang::Tr, UnknownError) => "bilinmeyen hata",
         (Lang::Tr, NotFinished) => "İndirme henüz bitmedi.",
+        (Lang::En, VideoRunning) => {
+            "A video is downloading. Try again when it has finished or is paused."
+        }
+        (Lang::Tr, VideoRunning) => {
+            "Şu an bir video iniyor. Bittiğinde ya da duraklattığınızda tekrar deneyin."
+        }
     }
 }
 
@@ -53,6 +60,7 @@ mod tests {
             DownloadFailed,
             UnknownError,
             NotFinished,
+            VideoRunning,
         ] {
             assert!(!text(Lang::En, t).is_empty());
             assert!(!text(Lang::Tr, t).is_empty());

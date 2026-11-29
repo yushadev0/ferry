@@ -7,7 +7,7 @@ use std::{
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use serde::{Deserialize, Serialize};
 
-use crate::{download::Segment, Error, Result};
+use crate::{download::Segment, media::MediaOptions, Error, Result};
 
 pub type DownloadId = i64;
 
@@ -73,6 +73,9 @@ pub struct DownloadInfo {
     /// Extra request headers (cookies, referer...). Never serialized.
     #[serde(skip)]
     pub headers: Vec<(String, String)>,
+    /// Set for a video or audio taken from a page (YouTube, Instagram...)
+    /// with yt-dlp instead of a plain file.
+    pub media: Option<MediaOptions>,
 }
 
 pub(crate) struct NewDownload<'a> {
@@ -84,6 +87,7 @@ pub(crate) struct NewDownload<'a> {
     pub etag: Option<&'a str>,
     pub last_modified: Option<&'a str>,
     pub headers: &'a [(String, String)],
+    pub media: Option<&'a MediaOptions>,
 }
 
 const SCHEMA: &str = "
@@ -112,7 +116,7 @@ CREATE INDEX IF NOT EXISTS segments_download ON segments(download_id);
 ";
 
 const COLUMNS: &str = "id, url, dir, file_name, size, downloaded, resumable, status, error, \
-                       created_at, etag, last_modified, headers, start_at";
+                       created_at, etag, last_modified, headers, start_at, media";
 
 pub(crate) struct Store {
     conn: Mutex<Connection>,
@@ -144,13 +148,18 @@ impl Store {
     pub fn insert(&self, d: &NewDownload<'_>) -> Result<DownloadId> {
         let headers =
             serde_json::to_string(d.headers).map_err(|e| Error::Internal(e.to_string()))?;
+        let media = d
+            .media
+            .map(serde_json::to_string)
+            .transpose()
+            .map_err(|e| Error::Internal(e.to_string()))?;
         let now = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_or(0, |t| t.as_secs() as i64);
         let conn = self.conn();
         conn.execute(
             "INSERT INTO downloads (url, dir, file_name, size, resumable, etag, last_modified, \
-             headers, status, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+             headers, status, created_at, media)              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
             params![
                 d.url,
                 d.dir.to_string_lossy(),
@@ -161,7 +170,8 @@ impl Store {
                 d.last_modified,
                 headers,
                 Status::Paused.as_str(),
-                now
+                now,
+                media
             ],
         )?;
         Ok(conn.last_insert_rowid())
@@ -366,6 +376,9 @@ fn row_to_info(r: &Row<'_>) -> rusqlite::Result<DownloadInfo> {
         headers: serde_json::from_str(&headers).unwrap_or_default(),
         start_at: r.get(13)?,
         segments: Vec::new(),
+        media: r
+            .get::<_, Option<String>>(14)?
+            .and_then(|m| serde_json::from_str(&m).ok()),
     })
 }
 
@@ -384,6 +397,10 @@ fn migrate(conn: &Connection) -> Result<()> {
     if version < 2 {
         add_column(conn, "start_at", "INTEGER")?;
         conn.pragma_update(None, "user_version", 2)?;
+    }
+    if version < 3 {
+        add_column(conn, "media", "TEXT")?;
+        conn.pragma_update(None, "user_version", 3)?;
     }
     Ok(())
 }

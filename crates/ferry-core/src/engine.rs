@@ -10,22 +10,38 @@ use std::{
 
 use reqwest::header::{HeaderMap, HeaderName, HeaderValue, RANGE};
 use serde::Serialize;
-use tokio::{sync::broadcast, task::JoinHandle};
+use tokio::{
+    sync::{broadcast, watch},
+    task::JoinHandle,
+};
 use tokio_util::sync::CancellationToken;
 
 use crate::{
     download, filename,
     limiter::RateLimiter,
+    media::{self, MediaInfo, MediaRequest, MediaTools},
     probe::{probe, ProbeInfo},
     store::{DownloadId, DownloadInfo, NewDownload, Status, Store},
     Error, Result,
 };
+
+/// yt-dlp's full answer about a video page (JSON): `None` while it is being
+/// read, then `Some(answer)`, which is `Some(None)` when the read failed.
+pub(crate) type MediaAnswer = Option<Option<Arc<Vec<u8>>>>;
+
+/// When a read of a video page started, and its answer.
+type SavedMediaInfo = (Instant, watch::Receiver<MediaAnswer>);
 
 /// URL and extra headers of a probe.
 type ProbeKey = (String, Vec<(String, String)>);
 
 /// How long a probe answer is trusted instead of asking the server again.
 const PROBE_REUSE: Duration = Duration::from_secs(30);
+
+/// How long yt-dlp's answer about a video page is used instead of reading the
+/// page again. Its stream links last longer (YouTube: about 6 hours), and a
+/// refused link falls back to reading the page.
+const MEDIA_INFO_REUSE: Duration = Duration::from_secs(60 * 60);
 
 /// Tunables for the engine.
 #[derive(Debug, Clone)]
@@ -158,6 +174,10 @@ pub(crate) struct Inner {
     /// Whether queued downloads may start (false outside a schedule window).
     queue_running: AtomicBool,
     pub limiter: RateLimiter,
+    /// yt-dlp and friends, once installed.
+    media_tools: RwLock<Option<MediaTools>>,
+    /// yt-dlp's answers from [`Engine::inspect_media`] by page address.
+    media_info: Mutex<HashMap<String, SavedMediaInfo>>,
 }
 
 impl Inner {
@@ -167,6 +187,28 @@ impl Inner {
             .read()
             .unwrap_or_else(|e| e.into_inner())
             .clone()
+    }
+
+    pub fn media_tools(&self) -> Option<MediaTools> {
+        self.media_tools
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+
+    /// yt-dlp's recent (or still running) full read of the page at `url`.
+    pub fn saved_media_info(&self, url: &str) -> Option<watch::Receiver<MediaAnswer>> {
+        let mut saved = self.media_info.lock().unwrap_or_else(|e| e.into_inner());
+        saved.retain(|_, (at, _)| at.elapsed() < MEDIA_INFO_REUSE);
+        saved.get(url).map(|(_, rx)| rx.clone())
+    }
+
+    /// Drops the answer saved for `url`, under every address it was saved as.
+    pub fn forget_media_info(&self, url: &str) {
+        let mut saved = self.media_info.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((_, rx)) = saved.get(url).cloned() {
+            saved.retain(|_, (_, r)| !r.same_channel(&rx));
+        }
     }
 
     pub fn emit(&self, event: Event) {
@@ -306,6 +348,8 @@ impl Engine {
                 url_probes: Mutex::new(HashMap::new()),
                 queue_running: AtomicBool::new(true),
                 limiter: RateLimiter::new(config.speed_limit),
+                media_tools: RwLock::new(None),
+                media_info: Mutex::new(HashMap::new()),
                 config: RwLock::new(config),
             }),
         })
@@ -419,12 +463,112 @@ impl Engine {
             etag: info.etag.as_deref(),
             last_modified: info.last_modified.as_deref(),
             headers: &req.headers,
+            media: None,
         })?;
         self.inner
             .recent_probes
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .insert(id, (Instant::now(), info));
+        self.inner.emit(Event::Added { id });
+        Ok(id)
+    }
+
+    /// Tells the engine where yt-dlp is (or that it is gone, with `None`).
+    pub fn set_media_tools(&self, tools: Option<MediaTools>) {
+        *self
+            .inner
+            .media_tools
+            .write()
+            .unwrap_or_else(|e| e.into_inner()) = tools;
+    }
+
+    /// Where yt-dlp is, if set.
+    pub fn media_tools(&self) -> Option<MediaTools> {
+        self.inner.media_tools()
+    }
+
+    /// Asks yt-dlp what a page holds (a video, or a playlist and its videos).
+    pub async fn inspect_media(&self, url: &str) -> Result<MediaInfo> {
+        let tools = self
+            .media_tools()
+            .ok_or_else(|| Error::Media("the video tools (yt-dlp) are not installed".into()))?;
+        // A quick read without JavaScript for the dialog; if the page needs
+        // JavaScript even for that, a full read.
+        let (info, full) = match media::inspect_raw(&tools, url, false).await {
+            Ok((info, _)) => (info, None),
+            Err(e) => {
+                tracing::debug!(error = %e, "quick read failed; reading with JavaScript");
+                let (info, raw) = media::inspect_raw(&tools, url, true).await?;
+                (info, Some(raw))
+            }
+        };
+        if info.entries.is_none() {
+            let (tx, rx) = watch::channel(None);
+            match full {
+                Some(raw) => {
+                    tx.send_replace(Some(raw.map(Arc::new)));
+                }
+                // The full read, with stream links that download, runs on
+                // while you pick a quality; the download takes it from here.
+                None => {
+                    let page = if info.url.is_empty() {
+                        url.to_string()
+                    } else {
+                        info.url.clone()
+                    };
+                    tokio::spawn(async move {
+                        let raw = match media::inspect_raw(&tools, &page, true).await {
+                            Ok((_, raw)) => raw.map(Arc::new),
+                            Err(e) => {
+                                tracing::debug!(error = %e, "full read of a video page failed");
+                                None
+                            }
+                        };
+                        tx.send_replace(Some(raw));
+                    });
+                }
+            }
+            let mut saved = self
+                .inner
+                .media_info
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            saved.retain(|_, (at, _)| at.elapsed() < MEDIA_INFO_REUSE);
+            // The Add dialog sends the page's own address, which may differ
+            // from what was pasted (youtu.be links, tracking parameters).
+            for key in [url, info.url.as_str()] {
+                if !key.is_empty() {
+                    saved.insert(key.to_string(), (Instant::now(), rx.clone()));
+                }
+            }
+        }
+        Ok(info)
+    }
+
+    /// Stores a new, `paused` video or audio download from a page. Start it
+    /// like any other download.
+    pub async fn add_media(&self, req: MediaRequest) -> Result<DownloadId> {
+        tokio::fs::create_dir_all(&req.dir).await?;
+        let title = req
+            .title
+            .filter(|t| !t.trim().is_empty())
+            .unwrap_or_else(|| "video".into());
+        let suggested = format!("{}.{}", filename::sanitize(&title), req.options.ext());
+        let name = filename::unique_name(&suggested, |n| {
+            req.dir.join(n).exists() || self.inner.store.name_taken(&req.dir, n).unwrap_or(true)
+        });
+        let id = self.inner.store.insert(&NewDownload {
+            url: &req.url,
+            dir: &req.dir,
+            file_name: &name,
+            size: req.size,
+            resumable: true,
+            etag: None,
+            last_modified: None,
+            headers: &[],
+            media: Some(&req.options),
+        })?;
         self.inner.emit(Event::Added { id });
         Ok(id)
     }
@@ -543,6 +687,9 @@ impl Engine {
         let info = self.inner.store.get(id)?;
         let part = info.dir.join(download::part_name(&info.file_name));
         let _ = tokio::fs::remove_file(&part).await;
+        if info.media.is_some() && info.status != Status::Completed {
+            media::remove_leftovers(&info.dir, &info.file_name).await;
+        }
         if delete_file && info.status == Status::Completed {
             let _ = tokio::fs::remove_file(info.dir.join(&info.file_name)).await;
         }

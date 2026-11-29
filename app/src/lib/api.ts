@@ -24,6 +24,8 @@ export interface Download {
   /** Unix seconds when a scheduled download joins the queue. */
   start_at: number | null;
   segments: Segment[];
+  /** Set for a video or audio taken from a page with yt-dlp. */
+  media: MediaOptions | null;
   /** Bytes per second; only known while downloading (UI-side). */
   speed?: number;
   /** Open connections; only known while downloading (UI-side). */
@@ -36,6 +38,70 @@ export interface ProbeInfo {
   etag: string | null;
   last_modified: string | null;
   filename: string | null;
+}
+
+export type MediaKind = "video" | "audio";
+export type AudioFormat = "mp3" | "m4a";
+
+export interface MediaOptions {
+  kind: MediaKind;
+  /** Highest video height (1080 = 1080p); null takes the best. */
+  maxHeight: number | null;
+  audioFormat: AudioFormat;
+}
+
+export interface MediaQuality {
+  height: number;
+  size: number | null;
+}
+
+export interface MediaEntry {
+  url: string;
+  title: string | null;
+  duration: number | null;
+  thumbnail: string | null;
+}
+
+/** What a video page holds. */
+export interface MediaInfo {
+  url: string;
+  title: string | null;
+  uploader: string | null;
+  duration: number | null;
+  thumbnail: string | null;
+  site: string | null;
+  /** Highest first; empty for audio-only pages. */
+  qualities: MediaQuality[];
+  audio_size: number | null;
+  /** Set for a playlist. */
+  entries: MediaEntry[] | null;
+}
+
+export interface MediaItem {
+  url: string;
+  title?: string | null;
+  size?: number | null;
+}
+
+export interface AddMediaRequest {
+  items: MediaItem[];
+  dir?: string;
+  options: MediaOptions;
+  start?: boolean;
+}
+
+export interface ToolsStatus {
+  /** Ferry can download the tools itself (Windows). */
+  canInstall: boolean;
+  installed: boolean;
+  installing: boolean;
+  ytDlpVersion: string | null;
+}
+
+export interface ToolsProgress {
+  step: "ytDlp" | "ffmpeg" | "js";
+  downloaded: number;
+  total: number | null;
 }
 
 export type Theme = "system" | "light" | "dark";
@@ -133,6 +199,49 @@ export const prepareUpdate = () => invoke<void>("prepare_update");
 export const updateFailed = () => invoke<void>("update_failed");
 export const notify = (title: string, body: string) => invoke<void>("notify", { title, body });
 export const openLogs = () => invoke<void>("open_logs");
+export const mediaToolsStatus = () => invoke<ToolsStatus>("media_tools_status");
+export const installMediaTools = () => invoke<ToolsStatus>("install_media_tools");
+export const updateMediaTools = () => invoke<ToolsStatus>("update_media_tools");
+export const inspectMedia = (url: string) => invoke<MediaInfo>("inspect_media", { url });
+export const addMedia = (req: AddMediaRequest) => invoke<number[]>("add_media", { req });
+
+export function onToolsProgress(handler: (p: ToolsProgress) => void): Promise<UnlistenFn> {
+  return listen<ToolsProgress>("ferry://tools", (e) => handler(e.payload));
+}
+
+/** Sites whose pages hold videos rather than files; links to them open the video view. */
+const MEDIA_HOSTS = [
+  "youtube.com",
+  "youtu.be",
+  "instagram.com",
+  "x.com",
+  "twitter.com",
+  "tiktok.com",
+  "vimeo.com",
+  "facebook.com",
+  "fb.watch",
+  "twitch.tv",
+  "dailymotion.com",
+  "reddit.com",
+  "soundcloud.com",
+  "threads.net",
+  "threads.com",
+  "bilibili.com",
+  "bsky.app",
+];
+
+/** Whether `url` is a page on a video site (not a direct file link). */
+export function isMediaUrl(url: string): boolean {
+  try {
+    const u = new URL(url.trim());
+    if (!/^https?:$/.test(u.protocol)) return false;
+    const host = u.hostname.toLowerCase().replace(/^www\./, "");
+    return MEDIA_HOSTS.some((h) => host === h || host.endsWith("." + h));
+  } catch {
+    return false;
+  }
+}
+
 export const saveSettings = (settings: Settings) => invoke<Settings>("save_settings", { settings });
 
 export function onEngineEvent(handler: (event: EngineEvent) => void): Promise<UnlistenFn> {

@@ -7,6 +7,7 @@
   import { getVersion } from "@tauri-apps/api/app";
   import { checkForUpdates, installUpdate, updateStatus } from "./updates.svelte";
   import { formatPercent } from "./format";
+  import { installTools, overallProgress, refreshTools, toolsError, toolsProgress, toolsStatus, updateTools } from "./mediaTools.svelte";
 
   let {
     settings,
@@ -30,6 +31,16 @@
   let version = $state("");
   getVersion().then((v) => (version = v));
   const update = $derived(updateStatus());
+  const tools = $derived(toolsStatus());
+  const toolsPct = $derived(overallProgress(toolsProgress()));
+  let toolsNote = $state<"updated" | "current" | null>(null);
+  refreshTools();
+
+  async function checkTools() {
+    toolsNote = null;
+    const changed = await updateTools();
+    if (!toolsError()) toolsNote = changed ? "updated" : "current";
+  }
 
   // Preview the theme and language while the dialog is open; closing puts back whatever is saved.
   $effect(() => {
@@ -230,6 +241,40 @@
       </section>
 
       <section>
+        <h3>{t("settings.video")}</h3>
+        <div class="card">
+          <span class="card-icon"><Icon name="film" size={20} /></span>
+          <div class="card-text">
+            <span>{t("settings.videoTools")}</span>
+            <small class:err={!!toolsError() && !tools?.installing} class:ok={toolsNote !== null && !toolsError()}>
+              {#if tools?.installing}
+                {toolsPct == null ? t("media.toolsStarting") : t("updates.downloadingPct", { pct: formatPercent(toolsPct * 100) })}
+              {:else if toolsError()}
+                <span title={toolsError() ?? ""}>{t("settings.videoToolsFailed")}</span>
+              {:else if tools?.installed}
+                {toolsNote === "updated"
+                  ? t("settings.videoToolsUpdated", { version: tools.ytDlpVersion ?? "" })
+                  : toolsNote === "current"
+                    ? t("settings.videoToolsCurrent", { version: tools.ytDlpVersion ?? "" })
+                    : t("settings.videoToolsInstalled", { version: tools.ytDlpVersion ?? "?" })}
+              {:else if tools && !tools.canInstall}
+                {t("media.toolsManual")}
+              {:else}
+                {t("settings.videoToolsMissing")}
+              {/if}
+            </small>
+          </div>
+          {#if tools?.canInstall}
+            {#if tools.installed}
+              <button type="button" class="btn" disabled={tools.installing} onclick={checkTools}>{t("updates.check")}</button>
+            {:else}
+              <button type="button" class="btn" disabled={tools.installing} onclick={installTools}>{t("media.toolsInstall")}</button>
+            {/if}
+          {/if}
+        </div>
+      </section>
+
+      <section>
         <h3>{t("updates.title")}</h3>
         <div class="card">
           <span class="card-icon"><AppLogo size={22} /></span>
@@ -359,12 +404,6 @@
   .num {
     width: 96px;
     text-align: right;
-  }
-  select {
-    padding: 6px 8px;
-    border: 1px solid var(--field-border);
-    border-radius: 6px;
-    background: var(--field);
   }
   .muted {
     color: var(--muted);

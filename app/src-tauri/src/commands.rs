@@ -2,12 +2,14 @@
 
 use std::path::PathBuf;
 
-use ferry_core::{DownloadId, DownloadInfo, ProbeInfo, Request, Status};
+use ferry_core::{
+    DownloadId, DownloadInfo, MediaInfo, MediaOptions, MediaRequest, ProbeInfo, Request, Status,
+};
 use serde::Deserialize;
 use tauri::{AppHandle, State};
 use tauri_plugin_opener::OpenerExt;
 
-use crate::{settings::Settings, AppState, QueueState};
+use crate::{media_tools, settings::Settings, AppState, QueueState};
 
 type CmdResult<T> = Result<T, String>;
 
@@ -225,4 +227,91 @@ pub fn save_settings(
     crate::apply_theme(&app, &saved);
     crate::apply_language(&app, &saved);
     Ok(saved)
+}
+
+/// Whether video downloads can work.
+#[tauri::command]
+pub fn media_tools_status(state: State<'_, AppState>) -> media_tools::Status {
+    state.tools.status()
+}
+
+/// Downloads yt-dlp, ffmpeg and QuickJS (once). Progress arrives as
+/// `ferry://tools` events.
+#[tauri::command]
+pub async fn install_media_tools(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> CmdResult<media_tools::Status> {
+    let tools = state.tools.install(&app).await?;
+    state.engine.set_media_tools(Some(tools));
+    Ok(state.tools.status())
+}
+
+/// Installs a newer yt-dlp now, if there is one.
+#[tauri::command]
+pub async fn update_media_tools(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> CmdResult<media_tools::Status> {
+    if state.media_running() {
+        let lang = state.settings().language.resolved();
+        return Err(crate::i18n::text(lang, crate::i18n::Text::VideoRunning).into());
+    }
+    if state.tools.update_yt_dlp(&app, true).await? {
+        state.engine.set_media_tools(state.tools.locate());
+    }
+    Ok(state.tools.status())
+}
+
+/// What a video page holds: title, qualities, or a playlist's videos.
+#[tauri::command]
+pub async fn inspect_media(state: State<'_, AppState>, url: String) -> CmdResult<MediaInfo> {
+    state.engine.inspect_media(url.trim()).await.map_err(err)
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MediaItem {
+    url: String,
+    title: Option<String>,
+    size: Option<u64>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AddMedia {
+    /// One video, or the chosen videos of a playlist.
+    items: Vec<MediaItem>,
+    dir: Option<PathBuf>,
+    options: MediaOptions,
+    #[serde(default = "yes")]
+    start: bool,
+}
+
+/// Adds one download per video, all with the same options.
+#[tauri::command]
+pub async fn add_media(state: State<'_, AppState>, req: AddMedia) -> CmdResult<Vec<DownloadId>> {
+    let dir = match req.dir {
+        Some(dir) if !dir.as_os_str().is_empty() => dir,
+        _ => state.settings().download_dir,
+    };
+    let mut ids = Vec::with_capacity(req.items.len());
+    for item in req.items {
+        let id = state
+            .engine
+            .add_media(MediaRequest {
+                url: item.url.trim().to_string(),
+                dir: dir.clone(),
+                title: item.title,
+                options: req.options.clone(),
+                size: item.size,
+            })
+            .await
+            .map_err(err)?;
+        if req.start {
+            state.engine.start(id).map_err(err)?;
+        }
+        ids.push(id);
+    }
+    Ok(ids)
 }

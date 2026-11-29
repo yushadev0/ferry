@@ -262,7 +262,13 @@ pub(crate) async fn run(
     token: CancellationToken,
     requeue: Arc<AtomicBool>,
 ) {
-    let (status, error) = match execute(&inner, id, &token).await {
+    let is_media = inner.store.get(id).is_ok_and(|rec| rec.media.is_some());
+    let result = if is_media {
+        crate::media::execute(&inner, id, &token).await
+    } else {
+        execute(&inner, id, &token).await
+    };
+    let (status, error) = match result {
         Ok(true) => (Status::Completed, None),
         Ok(false) if requeue.load(Ordering::SeqCst) => (Status::Queued, None),
         Ok(false) => (Status::Paused, None),

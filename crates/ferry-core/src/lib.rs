@@ -18,12 +18,14 @@ mod engine;
 mod error;
 pub mod filename;
 mod limiter;
+pub mod media;
 mod probe;
 mod store;
 
 pub use download::Segment;
 pub use engine::{Engine, EngineConfig, Event, Request};
 pub use error::{Error, Result};
+pub use media::{MediaInfo, MediaOptions, MediaRequest, MediaTools};
 pub use probe::{probe, ProbeInfo};
 pub use store::{DownloadId, DownloadInfo, Status};
 

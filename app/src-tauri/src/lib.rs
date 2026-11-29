@@ -5,6 +5,7 @@ mod commands;
 mod file_icons;
 mod i18n;
 mod logging;
+mod media_tools;
 mod settings;
 mod update;
 
@@ -49,6 +50,8 @@ pub struct AppState {
     /// Downloads to start again once an update has been installed.
     pub resume_file: PathBuf,
     pub log_dir: PathBuf,
+    /// yt-dlp and ffmpeg for video downloads.
+    pub tools: media_tools::Tools,
 }
 
 impl AppState {
@@ -77,6 +80,14 @@ impl AppState {
 
     pub fn take_captures(&self) -> Vec<ferry_host::Capture> {
         std::mem::take(&mut *self.captures.lock().unwrap_or_else(|e| e.into_inner()))
+    }
+
+    /// Whether a video download is running (yt-dlp can't be replaced then).
+    pub fn media_running(&self) -> bool {
+        self.engine
+            .active_ids()
+            .into_iter()
+            .any(|id| self.engine.get(id).is_ok_and(|d| d.media.is_some()))
     }
 
     /// Re-checks schedules now instead of at the next tick.
@@ -246,6 +257,25 @@ fn run_scheduler(app: AppHandle) {
     });
 }
 
+/// Looks for a new yt-dlp a minute after start and then every few hours (it
+/// asks GitHub at most once a day), while no video is downloading.
+fn keep_yt_dlp_current(app: AppHandle) {
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(Duration::from_secs(60)).await;
+        loop {
+            let state = app.state::<AppState>();
+            if !state.media_running() {
+                match state.tools.update_yt_dlp(&app, false).await {
+                    Ok(true) => state.engine.set_media_tools(state.tools.locate()),
+                    Ok(false) => {}
+                    Err(e) => tracing::warn!(error = %e, "could not update yt-dlp"),
+                }
+            }
+            tokio::time::sleep(Duration::from_secs(3 * 60 * 60)).await;
+        }
+    });
+}
+
 /// Forwards engine events to the UI and shows notifications.
 fn forward_events(app: AppHandle, engine: Engine) {
     let mut rx = engine.subscribe();
@@ -331,7 +361,13 @@ pub fn run() {
                 captures: Mutex::new(Vec::new()),
                 resume_file: update::resume_file(&data_dir),
                 log_dir: logging::dir(&data_dir),
+                tools: media_tools::Tools::new(&data_dir),
             });
+            {
+                let state = app.state::<AppState>();
+                state.engine.set_media_tools(state.tools.locate());
+            }
+            keep_yt_dlp_current(app.handle().clone());
             // Downloads that were running when an update was installed.
             {
                 let state = app.state::<AppState>();
@@ -385,6 +421,11 @@ pub fn run() {
             commands::update_failed,
             commands::notify,
             commands::open_logs,
+            commands::media_tools_status,
+            commands::install_media_tools,
+            commands::update_media_tools,
+            commands::inspect_media,
+            commands::add_media,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Ferry");

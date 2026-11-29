@@ -41,6 +41,7 @@
 
   let showAdd = $state(false);
   let addUrl = $state("");
+  let addVideo = $state(false);
   let showSettings = $state(false);
   let scheduleIds = $state<number[] | null>(null);
   let confirmRemove = $state(false);
@@ -255,8 +256,9 @@
     await menu.popup();
   }
 
-  function openAdd(url = "") {
+  function openAdd(url = "", video = false) {
     addUrl = url;
+    addVideo = video;
     showAdd = true;
   }
 
@@ -270,7 +272,11 @@
     const target = e.target as HTMLElement;
     if (dialogOpen() || target.closest("input")) return;
     const text = e.clipboardData?.getData("text")?.trim() ?? "";
-    if (/^(https?|ftp):\/\/\S+$/i.test(text)) openAdd(text);
+    if (/^(https?|ftp):\/\/\S+$/i.test(text)) {
+      // The dialog's address field takes focus at once and would get the paste too.
+      e.preventDefault();
+      openAdd(text);
+    }
   }
 
   function onkeydown(e: KeyboardEvent) {
@@ -344,6 +350,9 @@
     <div class="commands" role="toolbar" aria-label={t("cmd.toolbar")}>
       <button class="btn primary" onclick={() => openAdd()} title={t("cmd.addTitle")}>
         <Icon name="plus" stroke={2.2} /> {t("cmd.add")}
+      </button>
+      <button class="btn" onclick={() => openAdd("", true)} title={t("cmd.videoTitle")}>
+        <Icon name="film" /> {t("cmd.video")}
       </button>
       <span class="sep"></span>
       <button class="cmd" disabled={!can.resume} onclick={() => run(() => api.startDownloads(ids()))} title={t("cmd.resumeTitle")}>
@@ -455,7 +464,7 @@
 </div>
 
 {#if showAdd && settings}
-  <AddDialog defaultDir={settings.downloadDir} segments={settings.segments} initialUrl={addUrl} onclose={closeAdd} />
+  <AddDialog defaultDir={settings.downloadDir} segments={settings.segments} initialUrl={addUrl} video={addVideo} onclose={closeAdd} />
 {/if}
 
 {#if showSettings && settings}

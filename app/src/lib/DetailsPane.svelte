@@ -37,7 +37,7 @@
   const nameParts = $derived(d ? d.file_name.split(/(?<=[-_.])/) : []);
 
   const lanes = $derived(
-    d && d.status !== "completed"
+    d && d.status !== "completed" && !d.media
       ? partsOf(d).map((s, i) => {
           const len = segmentLength(s, d.size);
           const done = segmentDone(s, d.size);
@@ -97,10 +97,21 @@
           <dd>{formatStartTime(d.start_at)}</dd>
         </div>
       {/if}
-      <div>
-        <dt>{t("details.resumable")}</dt>
-        <dd>{d.resumable ? t("details.yes") : t("details.no")}</dd>
-      </div>
+      {#if d.media}
+        <div>
+          <dt>{t("details.media")}</dt>
+          <dd>
+            {d.media.kind === "audio"
+              ? `${t("media.audio")} · ${d.media.audioFormat.toUpperCase()}`
+              : `${t("media.video")} · ${d.media.maxHeight ? `${d.media.maxHeight}p` : t("media.best")}`}
+          </dd>
+        </div>
+      {:else}
+        <div>
+          <dt>{t("details.resumable")}</dt>
+          <dd>{d.resumable ? t("details.yes") : t("details.no")}</dd>
+        </div>
+      {/if}
     </dl>
 
     {#if d.error}

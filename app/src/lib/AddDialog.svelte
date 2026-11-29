@@ -4,6 +4,7 @@
   import { formatBytes } from "./format";
   import Icon from "./Icon.svelte";
   import FileIcon from "./FileIcon.svelte";
+  import MediaPanel from "./MediaPanel.svelte";
   import { t } from "./i18n.svelte";
 
   let {
@@ -12,6 +13,7 @@
     initialUrl = "",
     capture = null,
     standalone = false,
+    video = false,
     onclose,
   }: {
     defaultDir: string;
@@ -21,6 +23,8 @@
     capture?: api.Capture | null;
     /** Fills its own window instead of floating over the main window. */
     standalone?: boolean;
+    /** Opened with the Video button: any link goes through yt-dlp. */
+    video?: boolean;
     onclose: () => void;
   } = $props();
 
@@ -45,6 +49,16 @@
   let probeSeq = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
+  // Links to YouTube, Instagram, X... open the video view; a browser download
+  // is always a plain file.
+  // svelte-ignore state_referenced_locally
+  let mediaMode = $state(video);
+  let mediaReady = $state(false);
+  let mediaPanel = $state<ReturnType<typeof MediaPanel> | null>(null);
+  $effect(() => {
+    if (!capture && !video) mediaMode = api.isMediaUrl(url);
+  });
+
   const headers = $derived(url.trim() === browserUrl ? browserHeaders : []);
   const validUrl = $derived(/^(https?|ftp):\/\/\S+$/i.test(url.trim()));
 
@@ -67,7 +81,7 @@
     info = null;
     probeError = null;
     checking = false;
-    if (!validUrl) return;
+    if (!validUrl || mediaMode) return;
     checking = true;
     timer = setTimeout(runProbe, 400);
   }
@@ -92,10 +106,15 @@
   }
 
   async function submit(start: boolean) {
-    if (!validUrl || busy) return;
+    if (!validUrl || busy || (mediaMode && !mediaReady)) return;
     busy = true;
     submitError = null;
     try {
+      if (mediaMode) {
+        await mediaPanel?.submit(dir, start);
+        onclose();
+        return;
+      }
       await api.addDownload({ url: url.trim(), dir, fileName: fileName.trim() || undefined, headers, start });
       onclose();
     } catch (e) {
@@ -110,6 +129,7 @@
   }
 
   $effect(() => {
+    void mediaMode;
     if (url) scheduleProbe();
     return () => clearTimeout(timer);
   });
@@ -124,12 +144,12 @@
   <form
     class="modal"
     class:standalone
-    aria-label={capture ? t("add.fromBrowser") : t("add.title")}
+    aria-label={capture ? t("add.fromBrowser") : mediaMode ? t("media.title") : t("add.title")}
     onsubmit={(e) => {
       e.preventDefault();
       submit(true);
     }}>
-    <h2>{capture ? t("add.fromBrowser") : t("add.title")}</h2>
+    <h2>{capture ? t("add.fromBrowser") : mediaMode ? t("media.title") : t("add.title")}</h2>
 
     <label class="field">
       <span>{t("add.address")}</span>
@@ -138,7 +158,7 @@
         <!-- svelte-ignore a11y_autofocus -->
         <input
           type="url"
-          placeholder="https://example.com/file.zip"
+          placeholder={mediaMode ? "https://www.youtube.com/watch?v=…" : "https://example.com/file.zip"}
           bind:value={url}
           oninput={scheduleProbe}
           autofocus
@@ -146,41 +166,45 @@
       </div>
     </label>
 
-    <div class="file" class:empty={!validUrl}>
-      {#if validUrl}
-        <FileIcon name={shownName || "download"} size={40} />
-        <div class="file-text">
-          <input
-            class="name"
-            type="text"
-            bind:value={fileName}
-            placeholder={suggested || t("add.fileName")}
-            aria-label={t("add.saveAs")}
-            title={t("add.rename")}
-            spellcheck="false" />
-          <div class="meta" aria-live="polite">
-            {#if checking}
-              <span class="muted"><span class="spin"><Icon name="loader" size={12} stroke={2.4} /></span> {t("add.checking")}</span>
-            {:else if probeError}
-              <span class="warn error" title={probeError}>
-                <Icon name="alert" size={12} stroke={2.4} />
-                <span class="clamp">{t("add.checkFailed", { error: probeError })}</span>
-              </span>
-            {:else if info}
-              <span class="size">{info.size == null ? t("add.unknownSize") : formatBytes(info.size)}</span>
-              {#if info.resumable}
-                <span class="ok"><Icon name="check" size={12} stroke={2.4} /> {t("add.resumable", { n: segments })}</span>
-              {:else}
-                <span class="warn"><Icon name="alert" size={12} stroke={2.4} /> {t("add.notResumable")}</span>
+    {#if mediaMode}
+      <MediaPanel bind:this={mediaPanel} bind:ready={mediaReady} {url} />
+    {:else}
+      <div class="file" class:empty={!validUrl}>
+        {#if validUrl}
+          <FileIcon name={shownName || "download"} size={40} />
+          <div class="file-text">
+            <input
+              class="name"
+              type="text"
+              bind:value={fileName}
+              placeholder={suggested || t("add.fileName")}
+              aria-label={t("add.saveAs")}
+              title={t("add.rename")}
+              spellcheck="false" />
+            <div class="meta" aria-live="polite">
+              {#if checking}
+                <span class="muted"><span class="spin"><Icon name="loader" size={12} stroke={2.4} /></span> {t("add.checking")}</span>
+              {:else if probeError}
+                <span class="warn error" title={probeError}>
+                  <Icon name="alert" size={12} stroke={2.4} />
+                  <span class="clamp">{t("add.checkFailed", { error: probeError })}</span>
+                </span>
+              {:else if info}
+                <span class="size">{info.size == null ? t("add.unknownSize") : formatBytes(info.size)}</span>
+                {#if info.resumable}
+                  <span class="ok"><Icon name="check" size={12} stroke={2.4} /> {t("add.resumable", { n: segments })}</span>
+                {:else}
+                  <span class="warn"><Icon name="alert" size={12} stroke={2.4} /> {t("add.notResumable")}</span>
+                {/if}
               {/if}
-            {/if}
+            </div>
           </div>
-        </div>
-      {:else}
-        <Icon name="down" size={20} />
-        <span>{t("add.pasteHint")}</span>
-      {/if}
-    </div>
+        {:else}
+          <Icon name="down" size={20} />
+          <span>{t("add.pasteHint")}</span>
+        {/if}
+      </div>
+    {/if}
 
     <div class="field">
       <span>{t("add.saveTo")}</span>
@@ -201,13 +225,13 @@
       <button
         type="button"
         class="btn push"
-        disabled={!validUrl || busy}
+        disabled={!validUrl || busy || (mediaMode && !mediaReady)}
         onclick={() => submit(false)}
         title={t("add.pausedTitle")}>
         <Icon name="pause" size={14} /> {t("add.paused")}
       </button>
       <button type="button" class="btn" onclick={onclose}>{t("common.cancel")}</button>
-      <button type="submit" class="btn primary" disabled={!validUrl || busy}>
+      <button type="submit" class="btn primary" disabled={!validUrl || busy || (mediaMode && !mediaReady)}>
         <Icon name="down" size={15} stroke={2.2} />
         {busy ? t("add.adding") : t("add.download")}
       </button>
